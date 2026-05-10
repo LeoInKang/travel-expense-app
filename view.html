@@ -36,6 +36,15 @@ html,body{min-height:100%;background:var(--bg3);font-family:var(--font);color:va
 .app{max-width:840px;margin:0 auto;padding:1rem}
 .card{background:var(--bg1);border:.5px solid var(--bd3);border-radius:var(--rlg);padding:1rem 1.25rem;margin-bottom:1rem}
 .card-ttl{font-size:16px;font-weight:700;margin-bottom:12px}
+
+/* 섹션 헤더 */
+.sec-hdr{
+  display:flex;align-items:center;gap:8px;
+  font-size:13px;font-weight:700;color:#fff;
+  background:linear-gradient(135deg,#2563a8,#378ADD);
+  border-radius:6px;padding:6px 10px;margin:10px 0 6px;
+}
+
 #loading{text-align:center;padding:4rem 1rem;color:var(--tx2)}
 #loading .icon{font-size:48px;margin-bottom:16px;animation:float 2s ease-in-out infinite}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
@@ -49,13 +58,14 @@ html,body{min-height:100%;background:var(--bg3);font-family:var(--font);color:va
 .exp-name{font-size:13px;font-weight:500}
 .exp-sub{font-size:11px;color:var(--tx3);margin-top:1px}
 .exp-amt{font-size:13px;font-weight:500;white-space:nowrap}
-.subtotal{display:flex;justify-content:space-between;align-items:center;padding:8px 0 4px;margin-top:2px}
+.subtotal{display:flex;justify-content:space-between;align-items:center;padding:6px 0 2px}
 .subtotal-lbl{font-size:12px;color:var(--tx2)}
 .subtotal-val{font-size:12px;font-weight:600;color:var(--tx2)}
+.subtotal-fx{font-size:11px;color:var(--tx3);text-align:right;margin-top:1px}
+.section-divider{height:.5px;background:var(--bd3);margin:8px 0}
 .total-row{display:flex;justify-content:space-between;align-items:center;padding:10px 0 2px;margin-top:4px;border-top:1.5px solid var(--bd3)}
 .total-lbl{font-size:13px;font-weight:700}
-.total-val{font-size:14px;font-weight:700;color:#1D9E75}
-.section-divider{height:.5px;background:var(--bd3);margin:8px 0}
+.total-val{font-size:14px;font-weight:700}
 .footer{text-align:center;padding:1.5rem 0}
 .error-box{text-align:center;padding:3rem 1rem}
 .error-box .emoji{font-size:48px;margin-bottom:16px}
@@ -101,53 +111,50 @@ function render(d){
   const nights = sd&&ed ? Math.round((new Date(ed)-new Date(sd))/86400000) : 0;
   const dateStr = sm&&em ? sd.slice(0,4)+'년 '+sm+'–'+em+(nights>0?' · '+nights+'박'+(nights+1)+'일':'') : '';
 
-  // OG 태그
   const title = 'TripPay — ' + d.tripName;
   document.title = title;
   document.getElementById('og-title').setAttribute('content', title);
   document.getElementById('tw-title').setAttribute('content', title);
 
-  // 잔액 데이터
-  const bal     = d.balance || {};
-  const avgRate = bal.avgRate || 0;
-  const acctBal = bal.acctBal || 0;
+  const bal      = d.balance || {};
+  const avgRate  = bal.avgRate || 0;
+  const acctBal  = bal.acctBal || 0;
   const cardBalAmt = bal.cardBal || 0;
   const cashBalAmt = bal.cashBal || 0;
   const toKrw = v => avgRate > 0 ? Math.round(v * avgRate / (r100 ? 100 : 1)) : 0;
 
-  // ── 입금 내역 계산 ──
-  const deps = d.deposits || [];
-  // 원화입금: cur=KRW 또는 krwEquiv===amt
-  const krwDeps = deps.filter(dep => dep.cur === 'KRW' || dep.cur === '');
+  // ── 입금 내역 ──
+  const deps    = d.deposits || [];
+  const krwDeps = deps.filter(dep => !dep.cur || dep.cur === 'KRW' || dep.cur === '');
   const fxDeps  = deps.filter(dep => dep.cur && dep.cur !== 'KRW' && dep.cur !== '');
-  const krwDepTotal = krwDeps.reduce((s,dep) => s + (dep.krwEquiv||0), 0);
-  const fxDepTotal  = fxDeps.reduce((s,dep)  => s + (dep.krwEquiv||0), 0);
-  const depGrandTotal = deps.reduce((s,dep) => s + (dep.krwEquiv||0), 0);
+  const krwDepTotal   = krwDeps.reduce((s,dep) => s+(dep.krwEquiv||0), 0);
+  const fxDepKrwTotal = fxDeps.reduce((s,dep)  => s+(dep.krwEquiv||0), 0);
+  // 외화 소계 (외화 금액 기준)
+  const fxDepLocalTotal = fxDeps.reduce((s,dep) => s+(dep.amt||0), 0);
+  const depGrandTotal   = deps.reduce((s,dep)   => s+(dep.krwEquiv||0), 0);
 
-  // ── 지출 내역 계산 ──
-  const exps    = d.expenses || [];   // 외화
-  const krwExps = d.krwExps  || [];   // 원화
-  // 외화지출 원화환산
-  const fxExpKrwTotal  = exps.reduce((s,e)   => s + toKrw(e.amt), 0);
-  const krwExpTotal    = krwExps.reduce((s,e) => s + e.amt, 0);
-  const expGrandTotal  = fxExpKrwTotal + krwExpTotal;
+  // ── 지출 내역 ──
+  const exps    = d.expenses || [];
+  const krwExps = d.krwExps  || [];
+  const fxExpLocalTotal = exps.reduce((s,e)  => s+e.amt, 0);
+  const fxExpKrwTotal   = exps.reduce((s,e)  => s+toKrw(e.amt), 0);
+  const krwExpTotal     = krwExps.reduce((s,e) => s+e.amt, 0);
+  const expGrandTotal   = fxExpKrwTotal + krwExpTotal;
 
-  // 날짜별 그룹
   const expByDate={}, krwByDate={};
-  exps.forEach(e   => { if(!expByDate[e.date])  expByDate[e.date]=[]; expByDate[e.date].push(e); });
-  krwExps.forEach(e => { if(!krwByDate[e.date]) krwByDate[e.date]=[]; krwByDate[e.date].push(e); });
+  exps.forEach(e    => { if(!expByDate[e.date])  expByDate[e.date]=[]; expByDate[e.date].push(e); });
+  krwExps.forEach(e => { if(!krwByDate[e.date])  krwByDate[e.date]=[]; krwByDate[e.date].push(e); });
   const allDates = [...new Set([...Object.keys(expByDate),...Object.keys(krwByDate)])].sort();
 
-  // ── 잔액 원화환산 합계 ──
-  const cardBalKrw = toKrw(cardBalAmt);
-  const cashBalKrw = toKrw(cashBalAmt);
+  // ── 잔액 ──
+  const cardBalKrw  = toKrw(cardBalAmt);
+  const cashBalKrw  = toKrw(cashBalAmt);
   const balGrandTotal = acctBal + cardBalKrw + cashBalKrw;
 
   document.getElementById('loading').style.display = 'none';
   document.getElementById('content').style.display = '';
   document.getElementById('content').innerHTML = `
 
-    <!-- 헤더 -->
     <div class="trip-header">
       <div class="trip-label">여행 경비 공유 · TripPay</div>
       <div class="trip-name">${flag} ${d.tripName}</div>
@@ -161,11 +168,10 @@ function render(d){
     <!-- 💰 입금 내역 -->
     <div class="card">
       <div class="card-ttl">💰 입금 내역</div>
-
       ${deps.length === 0 ? '<div style="color:var(--tx3);font-size:13px">입금 내역 없음</div>' : `
 
         ${krwDeps.length > 0 ? `
-          <div style="font-size:11px;font-weight:600;color:var(--tx3);padding:4px 0 2px">원화 입금</div>
+          <div class="sec-hdr">💵 원화 입금</div>
           ${krwDeps.map(dep => `
             <div class="exp-row">
               <div class="exp-info">
@@ -183,26 +189,29 @@ function render(d){
         ` : ''}
 
         ${fxDeps.length > 0 ? `
-          <div style="font-size:11px;font-weight:600;color:var(--tx3);padding:4px 0 2px">외화 입금</div>
+          <div class="sec-hdr">💱 외화 입금</div>
           ${fxDeps.map(dep => `
             <div class="exp-row">
               <div class="exp-info">
                 <div class="exp-name">${dep.mem}</div>
                 <div class="exp-sub">${dep.date} · ${dep.cur}${dep.note?' · '+dep.note:''}</div>
               </div>
-              <div class="exp-amt" style="color:#1D9E75">${fK(dep.krwEquiv)}</div>
+              <div class="exp-amt" style="color:#1D9E75">${fL(dep.amt||dep.krwEquiv, sym)}</div>
             </div>
           `).join('')}
           <div class="subtotal">
-            <span class="subtotal-lbl">외화입금 소계 (원화환산)</span>
-            <span class="subtotal-val">${fK(fxDepTotal)}</span>
+            <span class="subtotal-lbl">외화입금 소계</span>
+            <div style="text-align:right">
+              <div class="subtotal-val">${fL(fxDepLocalTotal, sym)}</div>
+              ${avgRate>0?`<div class="subtotal-fx">원화환산 ≈ ${fK(fxDepKrwTotal)}</div>`:''}
+            </div>
           </div>
           <div class="section-divider"></div>
         ` : ''}
 
         <div class="total-row">
           <span class="total-lbl">원화환산 합계</span>
-          <span class="total-val">${fK(depGrandTotal)}</span>
+          <span class="total-val" style="color:#1D9E75">${fK(depGrandTotal)}</span>
         </div>
       `}
     </div>
@@ -210,11 +219,10 @@ function render(d){
     <!-- 📋 지출 내역 -->
     <div class="card">
       <div class="card-ttl">📋 지출 내역</div>
-
       ${allDates.length === 0 ? '<div style="color:var(--tx3);font-size:13px">지출 내역 없음</div>' : `
 
         ${exps.length > 0 ? `
-          <div style="font-size:11px;font-weight:600;color:var(--tx3);padding:4px 0 2px">외화 지출</div>
+          <div class="sec-hdr">💱 외화 지출</div>
           ${allDates.map(date => {
             const list = expByDate[date] || [];
             if(!list.length) return '';
@@ -232,14 +240,17 @@ function render(d){
             `;
           }).join('')}
           <div class="subtotal">
-            <span class="subtotal-lbl">외화지출 소계 (원화환산)</span>
-            <span class="subtotal-val">${fK(fxExpKrwTotal)}</span>
+            <span class="subtotal-lbl">외화지출 소계</span>
+            <div style="text-align:right">
+              <div class="subtotal-val">${fL(fxExpLocalTotal, sym)}</div>
+              ${avgRate>0?`<div class="subtotal-fx">원화환산 ≈ ${fK(fxExpKrwTotal)}</div>`:''}
+            </div>
           </div>
           <div class="section-divider"></div>
         ` : ''}
 
         ${krwExps.length > 0 ? `
-          <div style="font-size:11px;font-weight:600;color:var(--tx3);padding:4px 0 2px">원화 지출</div>
+          <div class="sec-hdr">💵 원화 지출</div>
           ${allDates.map(date => {
             const list = krwByDate[date] || [];
             if(!list.length) return '';
@@ -273,8 +284,7 @@ function render(d){
     <!-- 🏦 잔액 내역 -->
     <div class="card">
       <div class="card-ttl">🏦 잔액 내역</div>
-
-      ${acctBal === 0 && cardBalAmt === 0 && cashBalAmt === 0
+      ${acctBal===0 && cardBalAmt===0 && cashBalAmt===0
         ? '<div style="color:var(--tx3);font-size:13px">잔액 없음</div>'
         : `
           ${acctBal > 0 ? `
@@ -287,7 +297,7 @@ function render(d){
             <div class="exp-row">
               <div class="exp-info">
                 <div class="exp-name">카드 잔액</div>
-                ${avgRate > 0 ? `<div class="exp-sub">≈ ${fK(cardBalKrw)}</div>` : ''}
+                ${avgRate>0?`<div class="exp-sub">≈ ${fK(cardBalKrw)}</div>`:''}
               </div>
               <div class="exp-amt">${sym}${cardBalAmt.toLocaleString('ko-KR')}</div>
             </div>
@@ -296,7 +306,7 @@ function render(d){
             <div class="exp-row">
               <div class="exp-info">
                 <div class="exp-name">현금 잔액</div>
-                ${avgRate > 0 ? `<div class="exp-sub">≈ ${fK(cashBalKrw)}</div>` : ''}
+                ${avgRate>0?`<div class="exp-sub">≈ ${fK(cashBalKrw)}</div>`:''}
               </div>
               <div class="exp-amt">${sym}${cashBalAmt.toLocaleString('ko-KR')}</div>
             </div>
@@ -304,7 +314,7 @@ function render(d){
           <div class="section-divider"></div>
           <div class="total-row">
             <span class="total-lbl">원화환산 합계</span>
-            <span class="total-val">${fK(balGrandTotal)}</span>
+            <span class="total-val" style="color:#1D9E75">${fK(balGrandTotal)}</span>
           </div>
         `
       }
