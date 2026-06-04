@@ -81,7 +81,7 @@ html,body{min-height:100%;background:var(--bg3);font-family:var(--font);color:va
   <div id="content" style="display:none"></div>
 </div>
 <script>
-const JBIN_ACCESS = '$2a$10$3QGgPhLbKA0q/q.ZCZomLea1A1SrpThjPf2MJztF4GsnG.h4NaC6m';
+// 공유 bin은 공개(public)라 키 없이 읽는다. (클라이언트에 키를 두지 않음)
 const fK = v => Math.round(v).toLocaleString('ko-KR') + '원';
 const fL = (v, sym) => sym + Math.round(v).toLocaleString('ko-KR');
 
@@ -90,9 +90,7 @@ async function init(){
   const binId = params.get('id');
   if(!binId){ showError('링크가 올바르지 않아요.', '총무에게 링크를 다시 받아보세요.'); return; }
   try {
-    const res = await fetch('https://api.jsonbin.io/v3/b/' + binId + '/latest', {
-      headers: {'X-Access-Key': JBIN_ACCESS}
-    });
+    const res = await fetch('https://api.jsonbin.io/v3/b/' + binId + '/latest');
     if(!res.ok) throw new Error('데이터를 불러오지 못했어요.');
     const json = await res.json();
     render(json.record);

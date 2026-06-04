@@ -1922,8 +1922,9 @@ function showHistFromLanding(){ _navigate('hist'); }
 function loadTripFromLanding(id){ loadTrip(id); }
 
 /* ── JSONBin 공유 기능 ── */
-const JBIN_MASTER = '$2a$10$M84LQ060lhSB33BwfG4On.rUU7tOFYSfy48QTeBp4hMfwDv/3yaIi';
-const JBIN_ACCESS = '$2a$10$3QGgPhLbKA0q/q.ZCZomLea1A1SrpThjPf2MJztF4GsnG.h4NaC6m';
+// 쓰기 전용 Access 키 (권한: Create + Update만. Read/Delete 없음).
+// ⚠️ Master 키는 계정 전체 권한이라 클라이언트 코드에 절대 넣지 않는다.
+const JBIN_ACCESS = '$2a$10$ES//HU7gK4ldgY3IJYzCFOO2xvwqabZtK5.RvVX5YP4VOfOwr199y';
 
 async function shareTrip(){
   if(!TRIP.name){alert('여행을 먼저 시작해 주세요.');return;}
@@ -1971,7 +1972,7 @@ async function shareTrip(){
       // 기존 bin 업데이트
       const res = await fetch('https://api.jsonbin.io/v3/b/'+savedBinId, {
         method:'PUT',
-        headers:{'Content-Type':'application/json','X-Master-Key':JBIN_MASTER},
+        headers:{'Content-Type':'application/json','X-Access-Key':JBIN_ACCESS},
         body: JSON.stringify(shareData)
       });
       if(!res.ok) throw new Error('업데이트 실패');
@@ -1982,7 +1983,7 @@ async function shareTrip(){
         method:'POST',
         headers:{
           'Content-Type':'application/json',
-          'X-Master-Key':JBIN_MASTER,
+          'X-Access-Key':JBIN_ACCESS,
           'X-Bin-Private':'false'
         },
         body: JSON.stringify(shareData)
