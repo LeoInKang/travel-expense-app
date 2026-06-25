@@ -70,6 +70,7 @@ html,body{min-height:100%;background:var(--bg3);font-family:var(--font);color:va
 .error-box{text-align:center;padding:3rem 1rem}
 .error-box .emoji{font-size:48px;margin-bottom:16px}
 .error-box p{color:var(--tx2);font-size:14px}
+.warn-banner{background:#fce4e4;border:.5px solid #f0b8b8;border-radius:var(--rlg);padding:10px 14px;margin-bottom:12px;color:#c0413f;font-size:13px;font-weight:600;line-height:1.4}
 </style>
 </head>
 <body>
@@ -148,6 +149,7 @@ function render(d){
   const cardBalKrw  = toKrw(cardBalAmt);
   const cashBalKrw  = toKrw(cashBalAmt);
   const balGrandTotal = acctBal + cardBalKrw + cashBalKrw;
+  const hasNegative = acctBal < 0 || cardBalAmt < 0 || cashBalAmt < 0;
 
   document.getElementById('loading').style.display = 'none';
   document.getElementById('content').style.display = '';
@@ -162,6 +164,8 @@ function render(d){
         ${d.note ? '<br>'+d.note : ''}
       </div>
     </div>
+
+    ${hasNegative ? `<div class="warn-banner">잔액이 마이너스입니다. 지출이 입금·충전보다 많아요. 입력 내역을 확인하세요.</div>` : ''}
 
     <!-- 💰 입금 내역 -->
     <div class="card">
@@ -285,34 +289,34 @@ function render(d){
       ${acctBal===0 && cardBalAmt===0 && cashBalAmt===0
         ? '<div style="color:var(--tx3);font-size:13px">잔액 없음</div>'
         : `
-          ${acctBal > 0 ? `
+          ${acctBal !== 0 ? `
             <div class="exp-row">
               <div class="exp-info"><div class="exp-name">계좌 잔액</div></div>
-              <div class="exp-amt">${fK(acctBal)}</div>
+              <div class="exp-amt"${acctBal<0?' style="color:#E24B4A"':''}>${fK(acctBal)}</div>
             </div>
           ` : ''}
-          ${cardBalAmt > 0 ? `
+          ${cardBalAmt !== 0 ? `
             <div class="exp-row">
               <div class="exp-info">
                 <div class="exp-name">카드 잔액</div>
                 ${avgRate>0?`<div class="exp-sub">≈ ${fK(cardBalKrw)}</div>`:''}
               </div>
-              <div class="exp-amt">${sym}${cardBalAmt.toLocaleString('ko-KR')}</div>
+              <div class="exp-amt"${cardBalAmt<0?' style="color:#E24B4A"':''}>${sym}${cardBalAmt.toLocaleString('ko-KR')}</div>
             </div>
           ` : ''}
-          ${cashBalAmt > 0 ? `
+          ${cashBalAmt !== 0 ? `
             <div class="exp-row">
               <div class="exp-info">
                 <div class="exp-name">현금 잔액</div>
                 ${avgRate>0?`<div class="exp-sub">≈ ${fK(cashBalKrw)}</div>`:''}
               </div>
-              <div class="exp-amt">${sym}${cashBalAmt.toLocaleString('ko-KR')}</div>
+              <div class="exp-amt"${cashBalAmt<0?' style="color:#E24B4A"':''}>${sym}${cashBalAmt.toLocaleString('ko-KR')}</div>
             </div>
           ` : ''}
           <div class="section-divider"></div>
           <div class="total-row">
             <span class="total-lbl">원화환산 합계</span>
-            <span class="total-val" style="color:#1D9E75">${fK(balGrandTotal)}</span>
+            <span class="total-val" style="color:${balGrandTotal<0?'#E24B4A':'#1D9E75'}">${fK(balGrandTotal)}</span>
           </div>
         `
       }
