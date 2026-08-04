@@ -71,6 +71,12 @@ html,body{min-height:100%;background:var(--bg3);font-family:var(--font);color:va
 .error-box .emoji{font-size:48px;margin-bottom:16px}
 .error-box p{color:var(--tx2);font-size:14px}
 .warn-banner{background:#fce4e4;border:.5px solid #f0b8b8;border-radius:var(--rlg);padding:10px 14px;margin-bottom:12px;color:#c0413f;font-size:13px;font-weight:600;line-height:1.4}
+/* 참석자별 정산 */
+.badge{font-size:12px;font-weight:700;border-radius:8px;padding:6px 10px;white-space:nowrap}
+.badge-get{background:#E1F5EE;color:#085041}
+.badge-owe{background:#FCEBEB;color:#A32D2D}
+.badge-zero{background:#F1EFE8;color:#5F5E5A}
+.settle-note{font-size:12px;color:var(--tx2);text-align:center;background:var(--bg2);border-radius:var(--rmd);padding:9px 10px;margin-top:12px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -100,6 +106,70 @@ async function init(){
   }
 }
 
+// ── 개인별 정산 (앱 settle.js와 동일한 규칙) ──
+// 순액 = 낸 회비 − 참여한 지출의 내 몫.
+// participants 없으면 전원, split 없으면 균등(기존 데이터 호환).
+// 반올림 잔여는 참여자에게 순환 배정해 부담 합계를 지출액과 정확히 맞춘다.
+function shareOfKrw(exp, member, allMembers, toKrw, isFx){
+  const participants = (exp.participants && exp.participants.length) ? exp.participants : allMembers;
+  if(!participants.includes(member)) return 0;
+
+  const split = exp.split || { mode:'equal' };
+  const amtKrw = isFx ? toKrw(exp.amt) : exp.amt;
+
+  if(split.mode === 'fixed'){
+    const raw = (split.values && Number(split.values[member])) || 0;
+    return isFx ? toKrw(raw) : Math.round(raw);
+  }
+  if(split.mode === 'ratio' || split.mode === 'shares'){
+    const vals = split.values || {};
+    const totalW = participants.reduce((s,p) => s + (Number(vals[p]) || 0), 0);
+    const w = Number(vals[member]) || 0;
+    if(totalW <= 0) return Math.round(amtKrw / participants.length);
+    return Math.round((amtKrw * w) / totalW);
+  }
+  return Math.round(amtKrw / participants.length);
+}
+
+function computeSettlement(members, deposits, expenses, krwExps, toKrw){
+  const paidIn = {}, owed = {};
+  members.forEach(m => { paidIn[m] = 0; owed[m] = 0; });
+
+  deposits.forEach(dep => {
+    if(paidIn[dep.mem] == null) return;
+    paidIn[dep.mem] += dep.cur === 'LOCAL'
+      ? toKrw(dep.amt || 0)
+      : (dep.krwEquiv || dep.amt || 0);
+  });
+
+  let rotation = 0;
+  const applyExp = (exp, isFx) => {
+    const amtKrw = isFx ? toKrw(exp.amt) : Math.round(exp.amt || 0);
+    const parts = (exp.participants && exp.participants.length)
+      ? members.filter(m => exp.participants.includes(m))
+      : members.slice();
+    if(!parts.length) return;
+
+    const shares = parts.map(m => shareOfKrw(exp, m, members, toKrw, isFx));
+    const mode = (exp.split && exp.split.mode) || 'equal';
+    if(mode !== 'fixed'){
+      const sum = shares.reduce((s,v) => s+v, 0);
+      const diff = amtKrw - sum;
+      if(diff !== 0){
+        const step = diff > 0 ? 1 : -1;
+        let n = Math.abs(diff);
+        while(n > 0){ shares[rotation % parts.length] += step; rotation++; n--; }
+      }
+    }
+    rotation++;
+    parts.forEach((m,i) => { owed[m] += shares[i]; });
+  };
+  expenses.forEach(e => applyExp(e, true));
+  krwExps.forEach(e => applyExp(e, false));
+
+  return members.map(m => ({ name:m, paidIn:paidIn[m], owed:owed[m], net:paidIn[m]-owed[m] }));
+}
+
 function render(d){
   const sym  = d.country?.sym || '';
   const flag = d.country?.flag || '🌏';
@@ -126,11 +196,12 @@ function render(d){
   const deps    = d.deposits || [];
   const krwDeps = deps.filter(dep => !dep.cur || dep.cur === 'KRW' || dep.cur === '');
   const fxDeps  = deps.filter(dep => dep.cur && dep.cur !== 'KRW' && dep.cur !== '');
-  const krwDepTotal   = krwDeps.reduce((s,dep) => s+(dep.krwEquiv||0), 0);
-  const fxDepKrwTotal = fxDeps.reduce((s,dep)  => s+(dep.krwEquiv||0), 0);
+  const krwDepTotal   = krwDeps.reduce((s,dep) => s+(dep.krwEquiv||dep.amt||0), 0);
+  // 외화 회비는 저장된 환산값이 아니라 여행 평균환율로 다시 환산한다 (앱 정산과 기준 일치)
+  const fxDepKrwTotal = fxDeps.reduce((s,dep)  => s+toKrw(dep.amt||0), 0);
   // 외화 소계 (외화 금액 기준)
   const fxDepLocalTotal = fxDeps.reduce((s,dep) => s+(dep.amt||0), 0);
-  const depGrandTotal   = deps.reduce((s,dep)   => s+(dep.krwEquiv||0), 0);
+  const depGrandTotal   = krwDepTotal + fxDepKrwTotal;
 
   // ── 지출 내역 ──
   const exps    = d.expenses || [];
@@ -151,6 +222,10 @@ function render(d){
   const balGrandTotal = acctBal + cardBalKrw + cashBalKrw;
   const hasNegative = acctBal < 0 || cardBalAmt < 0 || cashBalAmt < 0;
 
+  // ── 참석자별 정산 ──
+  const members = d.members || [];
+  const perMember = members.length ? computeSettlement(members, deps, exps, krwExps, toKrw) : [];
+
   document.getElementById('loading').style.display = 'none';
   document.getElementById('content').style.display = '';
   document.getElementById('content').innerHTML = `
@@ -166,6 +241,34 @@ function render(d){
     </div>
 
     ${hasNegative ? `<div class="warn-banner">잔액이 마이너스입니다. 지출이 입금·충전보다 많아요. 입력 내역을 확인하세요.</div>` : ''}
+
+    <!-- 🧾 참석자별 정산 -->
+    ${perMember.length === 0 ? '' : `
+      <div class="card">
+        <div class="card-ttl">🧾 참석자별 정산</div>
+        ${perMember.map(p => {
+          const cls = p.net === 0 ? 'badge-zero' : p.net > 0 ? 'badge-get' : 'badge-owe';
+          const label = p.net === 0
+            ? '정산 완료'
+            : p.net > 0
+              ? '💚 ' + fK(p.net) + ' 돌려받기'
+              : '🔴 ' + fK(-p.net) + ' 더 내기';
+          return `
+            <div class="exp-row">
+              <div class="exp-info">
+                <div class="exp-name">${p.name}</div>
+                <div class="exp-sub">낸 돈 ${fK(p.paidIn)} · 부담 ${fK(p.owed)}</div>
+              </div>
+              <div class="badge ${cls}">${label}</div>
+            </div>
+          `;
+        }).join('')}
+        <div class="settle-note">
+          낸 돈 − 부담 기준 개인별 정산<br>
+          총 입금 ${fK(depGrandTotal)} · 총 지출 ${fK(expGrandTotal)}
+        </div>
+      </div>
+    `}
 
     <!-- 💰 입금 내역 -->
     <div class="card">
