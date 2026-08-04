@@ -152,7 +152,17 @@ function computeSettlement(members, deposits, expenses, krwExps, toKrw){
 
     const shares = parts.map(m => shareOfKrw(exp, m, members, toKrw, isFx));
     const mode = (exp.split && exp.split.mode) || 'equal';
-    if(mode !== 'fixed'){
+
+    // 고정액은 사용자가 정한 금액을 유지하되, 외화는 건별 환산 반올림 오차가 남으므로
+    // 입력 합계가 지출액과 정확히 같을 때만 그 잔여를 보정한다 (앱 settle.js와 동일).
+    let adjust = mode !== 'fixed';
+    if(!adjust && isFx){
+      const vals = (exp.split && exp.split.values) || {};
+      const fixedSum = parts.reduce((s,m) => s + (Number(vals[m]) || 0), 0);
+      adjust = Math.round(fixedSum * 100) === Math.round((exp.amt || 0) * 100);
+    }
+
+    if(adjust){
       const sum = shares.reduce((s,v) => s+v, 0);
       const diff = amtKrw - sum;
       if(diff !== 0){
