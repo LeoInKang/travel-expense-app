@@ -95,7 +95,39 @@ const fL = (v, sym) => sym + Math.round(v).toLocaleString('ko-KR');
 
 const FETCH_TIMEOUT_MS = 10000;
 
+// ── #프래그먼트 방식 ──
+// 데이터를 링크 자체에 압축해 담는다. '#' 뒤는 HTTP 요청에 실려가지 않으므로
+// 어떤 서버에도 내용이 남지 않는다. (구버전 ?id= 링크는 아래 JSONBin 경로로 처리)
+function b64urlToBytes(s){
+  const b64 = s.replace(/-/g,'+').replace(/_/g,'/');
+  const bin = atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
+  const out = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function inflateRaw(bytes){
+  if(typeof DecompressionStream === 'undefined') throw new Error('NO_DECOMPRESSION');
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return await new Response(stream).text();
+}
+
+async function initFromHash(hash){
+  try {
+    render(JSON.parse(await inflateRaw(b64urlToBytes(hash))));
+  } catch(e) {
+    if(e.message === 'NO_DECOMPRESSION'){
+      showError('브라우저가 지원하지 않아요.', '크롬이나 사파리 최신 버전에서 열어주세요.');
+    } else {
+      showError('링크를 읽을 수 없어요.', '주소가 잘렸을 수 있어요. 총무에게 링크를 다시 받아보세요.');
+    }
+  }
+}
+
 async function init(){
+  const hash = location.hash.slice(1);
+  if(hash) return initFromHash(hash);
+
   const params = new URLSearchParams(location.search);
   const binId = params.get('id');
   if(!binId){
