@@ -355,7 +355,7 @@ function render(d){
             <div class="exp-row">
               <div class="exp-info">
                 <div class="exp-name">${dep.mem}</div>
-                <div class="exp-sub">${dep.date} · ${dep.cur}${dep.note?' · '+dep.note:''}</div>
+                <div class="exp-sub">${dep.date} · ${dep.cur === 'LOCAL' ? (d.country?.code || '외화') : dep.cur}${dep.note?' · '+dep.note:''}</div>
               </div>
               <div class="exp-amt" style="color:#1D9E75">${fL(dep.amt||dep.krwEquiv, sym)}</div>
             </div>
