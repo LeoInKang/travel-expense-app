@@ -89,39 +89,17 @@ html,body{min-height:100%;background:var(--bg3);font-family:var(--font);color:va
   <div id="content" style="display:none"></div>
 </div>
 <script>
-// 공유 bin은 공개(public)라 키 없이 읽는다. (클라이언트에 키를 두지 않음)
 const fK = v => Math.round(v).toLocaleString('ko-KR') + '원';
 const fL = (v, sym) => sym + Math.round(v).toLocaleString('ko-KR');
 
 const FETCH_TIMEOUT_MS = 10000;
 
-// ── #프래그먼트 방식 ──
-// 데이터를 링크 자체에 압축해 담는다. '#' 뒤는 HTTP 요청에 실려가지 않으므로
-// 어떤 서버에도 내용이 남지 않는다. (구버전 ?id= 링크는 아래 JSONBin 경로로 처리)
 function b64urlToBytes(s){
   const b64 = s.replace(/-/g,'+').replace(/_/g,'/');
   const bin = atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
   const out = new Uint8Array(bin.length);
   for(let i=0;i<bin.length;i++) out[i] = bin.charCodeAt(i);
   return out;
-}
-
-async function inflateRaw(bytes){
-  if(typeof DecompressionStream === 'undefined') throw new Error('NO_DECOMPRESSION');
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return await new Response(stream).text();
-}
-
-async function initFromHash(hash){
-  try {
-    render(JSON.parse(await inflateRaw(b64urlToBytes(hash))));
-  } catch(e) {
-    if(e.message === 'NO_DECOMPRESSION'){
-      showError('브라우저가 지원하지 않아요.', '크롬이나 사파리 최신 버전에서 열어주세요.');
-    } else {
-      showError('링크를 읽을 수 없어요.', '주소가 잘렸을 수 있어요. 총무에게 링크를 다시 받아보세요.');
-    }
-  }
 }
 
 // ── 암호화 링크 (/s/:id#key) ──
@@ -165,52 +143,13 @@ async function init(){
   const enc = location.pathname.match(/^\/s\/([A-Za-z0-9_-]+)$/);
   if(enc) return initEncrypted(enc[1], location.hash.slice(1));
 
-  const hash = location.hash.slice(1);
-  if(hash) return initFromHash(hash);
-
-  const params = new URLSearchParams(location.search);
-  const binId = params.get('id');
-  if(!binId){
-    showError('링크가 올바르지 않아요.', '주소가 잘렸을 수 있어요. 총무에게 링크를 다시 받아보세요.');
+  // 옛 방식 링크 (?id= JSONBin). 저장소를 비우고 키를 회수해 전부 만료됐다.
+  if(new URLSearchParams(location.search).get('id')){
+    showExpired();
     return;
   }
 
-  // 응답이 없으면 무한 로딩에 갇히므로 제한 시간을 둔다
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
-
-  try {
-    const res = await fetch('https://api.jsonbin.io/v3/b/' + binId + '/latest', { signal: ctrl.signal });
-    if(res.status === 404){
-      showError('내역을 찾을 수 없어요.', '링크가 잘못되었거나 공유가 취소되었을 수 있어요. 총무에게 확인해 주세요.');
-      return;
-    }
-    if(!res.ok) throw new Error('SERVER');
-    const json = await res.json();
-    const rec = json.record;
-
-    // 총무가 공유를 취소했거나 기한이 지나 정리된 링크
-    if(!rec || rec.revoked || !rec.tripName){
-      showExpired();
-      return;
-    }
-    // 아직 정리 전이라도 기한이 지났으면 보여주지 않는다
-    if(rec.expiresAt && Date.now() > rec.expiresAt){
-      showExpired();
-      return;
-    }
-    render(rec);
-  } catch(e) {
-    if(e.name === 'AbortError'){
-      showError('응답이 없어요.', '네트워크가 불안정할 수 있어요. 연결을 확인하고 다시 시도해 주세요.', true);
-    } else if(e.message === 'SERVER'){
-      showError('불러오지 못했어요.', '잠시 후 다시 시도해 주세요. 계속 안 되면 총무에게 알려주세요.', true);
-    } else {
-      showError('불러오지 못했어요.', '연결을 확인하고 다시 시도해 주세요.', true);
-    }
-  } finally {
-    clearTimeout(timer);
-  }
+  showError('링크가 올바르지 않아요.', '주소가 잘렸을 수 있어요. 총무에게 링크를 다시 받아보세요.');
 }
 
 // ── 개인별 정산 (앱 settle.js와 동일한 규칙) ──
