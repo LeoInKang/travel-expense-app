@@ -124,7 +124,47 @@ async function initFromHash(hash){
   }
 }
 
+// ── 암호화 링크 (/s/:id#key) ──
+// 서버는 암호문만 갖고 있고, 복호화 키는 '#' 뒤에 있어 서버로 전송되지 않는다.
+async function initEncrypted(id, keyB64){
+  if(!keyB64){
+    showError('링크가 올바르지 않아요.', '주소 뒷부분이 잘렸을 수 있어요. 총무에게 링크를 다시 받아보세요.');
+    return;
+  }
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  let blob;
+  try {
+    const res = await fetch('/d/' + id, { signal: ctrl.signal });
+    if(res.status === 404){ showExpired(); return; }
+    if(!res.ok) throw new Error('SERVER');
+    blob = b64urlToBytes((await res.text()).trim());
+  } catch(e) {
+    if(e.name === 'AbortError'){
+      showError('응답이 없어요.', '네트워크가 불안정할 수 있어요. 연결을 확인하고 다시 시도해 주세요.', true);
+    } else {
+      showError('불러오지 못했어요.', '잠시 후 다시 시도해 주세요.', true);
+    }
+    return;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  try {
+    const key = await crypto.subtle.importKey('raw', b64urlToBytes(keyB64), 'AES-GCM', false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt({ name:'AES-GCM', iv: blob.slice(0, 12) }, key, blob.slice(12));
+    render(JSON.parse(new TextDecoder().decode(plain)));
+  } catch(e) {
+    // 키가 틀렸거나 저장분이 조작된 경우 (GCM 인증 태그 실패)
+    showError('내용을 열 수 없어요.', '링크 뒷부분이 잘렸거나 잘못됐어요. 총무에게 링크를 다시 받아보세요.');
+  }
+}
+
 async function init(){
+  const enc = location.pathname.match(/^\/s\/([A-Za-z0-9_-]+)$/);
+  if(enc) return initEncrypted(enc[1], location.hash.slice(1));
+
   const hash = location.hash.slice(1);
   if(hash) return initFromHash(hash);
 
