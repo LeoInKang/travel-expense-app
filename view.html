@@ -156,16 +156,30 @@ async function init(){
 // 순액 = 낸 회비 − 참여한 지출의 내 몫.
 // participants 없으면 전원, split 없으면 균등(기존 데이터 호환).
 // 반올림 잔여는 참여자에게 순환 배정해 부담 합계를 지출액과 정확히 맞춘다.
+
+// 외화 지출 1건 전용 환산기. 신용카드 건에 확정 원화(krwActual)가 있으면 그 지출만
+// 실제 청구액 기준으로 환산한다(= 그 건에만 적용되는 실효 환율). 없으면 평균환율 추정.
+function makeExpToKrw(exp, toKrw){
+  const actual = Number(exp && exp.krwActual) || 0;
+  const amt = Number(exp && exp.amt) || 0;
+  if(actual > 0 && amt > 0) return v => Math.round((v * actual) / amt);
+  return toKrw;
+}
+function expenseKrw(exp, toKrw){
+  return makeExpToKrw(exp, toKrw)(Number(exp && exp.amt) || 0);
+}
+
 function shareOfKrw(exp, member, allMembers, toKrw, isFx){
   const participants = (exp.participants && exp.participants.length) ? exp.participants : allMembers;
   if(!participants.includes(member)) return 0;
 
   const split = exp.split || { mode:'equal' };
-  const amtKrw = isFx ? toKrw(exp.amt) : exp.amt;
+  const conv = isFx ? makeExpToKrw(exp, toKrw) : toKrw;
+  const amtKrw = isFx ? conv(exp.amt) : exp.amt;
 
   if(split.mode === 'fixed'){
     const raw = (split.values && Number(split.values[member])) || 0;
-    return isFx ? toKrw(raw) : Math.round(raw);
+    return isFx ? conv(raw) : Math.round(raw);
   }
   if(split.mode === 'ratio' || split.mode === 'shares'){
     const vals = split.values || {};
@@ -190,7 +204,7 @@ function computeSettlement(members, deposits, expenses, krwExps, toKrw){
 
   let rotation = 0;
   const applyExp = (exp, isFx) => {
-    const amtKrw = isFx ? toKrw(exp.amt) : Math.round(exp.amt || 0);
+    const amtKrw = isFx ? expenseKrw(exp, toKrw) : Math.round(exp.amt || 0);
     const parts = (exp.participants && exp.participants.length)
       ? members.filter(m => exp.participants.includes(m))
       : members.slice();
@@ -263,7 +277,7 @@ function render(d){
   const exps    = d.expenses || [];
   const krwExps = d.krwExps  || [];
   const fxExpLocalTotal = exps.reduce((s,e)  => s+e.amt, 0);
-  const fxExpKrwTotal   = exps.reduce((s,e)  => s+toKrw(e.amt), 0);
+  const fxExpKrwTotal   = exps.reduce((s,e)  => s+expenseKrw(e, toKrw), 0);
   const krwExpTotal     = krwExps.reduce((s,e) => s+e.amt, 0);
   const expGrandTotal   = fxExpKrwTotal + krwExpTotal;
 
