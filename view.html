@@ -163,7 +163,9 @@ function makeExpToKrw(exp, toKrw){
   const actual = Number(exp && exp.krwActual) || 0;
   const amt = Number(exp && exp.amt) || 0;
   if(actual > 0 && amt > 0) return v => Math.round((v * actual) / amt);
-  return toKrw;
+  // 그 지출의 통화를 환산기에 넘긴다. 단일 통화 환산기는 둘째 인자를 무시하므로 동작이 같다.
+  const cur = exp && exp.cur;
+  return v => toKrw(v, cur);
 }
 function expenseKrw(exp, toKrw){
   return makeExpToKrw(exp, toKrw)(Number(exp && exp.amt) || 0);
@@ -197,9 +199,11 @@ function computeSettlement(members, deposits, expenses, krwExps, toKrw){
 
   deposits.forEach(dep => {
     if(paidIn[dep.mem] == null) return;
-    paidIn[dep.mem] += dep.cur === 'LOCAL'
-      ? toKrw(dep.amt || 0)
-      : (dep.krwEquiv || dep.amt || 0);
+    const cur = dep.cur;
+    const isKrw = !cur || cur === 'KRW';
+    paidIn[dep.mem] += isKrw
+      ? (dep.krwEquiv || dep.amt || 0)
+      : toKrw(dep.amt || 0, cur === 'LOCAL' ? undefined : cur);
   });
 
   let rotation = 0;
@@ -256,11 +260,36 @@ function render(d){
   document.getElementById('tw-title').setAttribute('content', title);
 
   const bal      = d.balance || {};
-  const avgRate  = bal.avgRate || 0;
   const acctBal  = bal.acctBal || 0;
-  const cardBalAmt = bal.cardBal || 0;
-  const cashBalAmt = bal.cashBal || 0;
-  const toKrw = v => avgRate > 0 ? Math.round(v * avgRate / (r100 ? 100 : 1)) : 0;
+
+  // ── 통화 ──
+  // 새 페이로드는 currencies·rates·balance.byCurrency 를 담는다.
+  // 옛 링크에는 없으므로 country + avgRate + cardBal/cashBal 로 한 통화를 만들어 같은 모양으로 맞춘다.
+  const curList = (d.currencies && d.currencies.length)
+    ? d.currencies
+    : [{ code: d.country?.code || '', sym, flag, r100 }];
+  const home = curList[0]?.code || '';
+  const rates = d.rates && Object.keys(d.rates).length
+    ? d.rates
+    : { [home]: bal.avgRate || 0 };
+  const r100Of = {};
+  curList.forEach(c => { r100Of[c.code || ''] = !!c.r100; });
+
+  // (금액, 통화코드) → 원화. 코드를 생략하면 주 통화.
+  const toKrw = (v, code) => {
+    const key = code || home;
+    const rate = rates[key] || 0;
+    return rate > 0 ? Math.round(v * rate / (r100Of[key] ? 100 : 1)) : 0;
+  };
+  const avgRate = rates[home] || 0;
+
+  const byCur = (bal.byCurrency && bal.byCurrency.length)
+    ? bal.byCurrency
+    : [{ code: home, sym, cardBal: bal.cardBal || 0, cashBal: bal.cashBal || 0 }];
+  const multiCur = curList.length > 1;
+  const symOf = (code) => (curList.find(c => (c.code || '') === (code || home)) || {}).sym || sym;
+  const cardBalAmt = byCur[0]?.cardBal || 0;
+  const cashBalAmt = byCur[0]?.cashBal || 0;
 
   // ── 입금 내역 ──
   const deps    = d.deposits || [];
@@ -268,7 +297,7 @@ function render(d){
   const fxDeps  = deps.filter(dep => dep.cur && dep.cur !== 'KRW' && dep.cur !== '');
   const krwDepTotal   = krwDeps.reduce((s,dep) => s+(dep.krwEquiv||dep.amt||0), 0);
   // 외화 회비는 저장된 환산값이 아니라 여행 평균환율로 다시 환산한다 (앱 정산과 기준 일치)
-  const fxDepKrwTotal = fxDeps.reduce((s,dep)  => s+toKrw(dep.amt||0), 0);
+  const fxDepKrwTotal = fxDeps.reduce((s,dep)  => s+toKrw(dep.amt||0, dep.cur === 'LOCAL' ? undefined : dep.cur), 0);
   // 외화 소계 (외화 금액 기준)
   const fxDepLocalTotal = fxDeps.reduce((s,dep) => s+(dep.amt||0), 0);
   const depGrandTotal   = krwDepTotal + fxDepKrwTotal;
@@ -287,10 +316,10 @@ function render(d){
   const allDates = [...new Set([...Object.keys(expByDate),...Object.keys(krwByDate)])].sort();
 
   // ── 잔액 ──
-  const cardBalKrw  = toKrw(cardBalAmt);
-  const cashBalKrw  = toKrw(cashBalAmt);
+  const cardBalKrw  = byCur.reduce((s,c) => s + toKrw(c.cardBal || 0, c.code), 0);
+  const cashBalKrw  = byCur.reduce((s,c) => s + toKrw(c.cashBal || 0, c.code), 0);
   const balGrandTotal = acctBal + cardBalKrw + cashBalKrw;
-  const hasNegative = acctBal < 0 || cardBalAmt < 0 || cashBalAmt < 0;
+  const hasNegative = acctBal < 0 || byCur.some(c => (c.cardBal||0) < 0 || (c.cashBal||0) < 0);
 
   // ── 참석자별 정산 ──
   const members = d.members || [];
@@ -369,16 +398,16 @@ function render(d){
             <div class="exp-row">
               <div class="exp-info">
                 <div class="exp-name">${dep.mem}</div>
-                <div class="exp-sub">${dep.date} · ${dep.cur === 'LOCAL' ? (d.country?.code || '외화') : dep.cur}${dep.note?' · '+dep.note:''}</div>
+                <div class="exp-sub">${dep.date} · ${dep.cur === 'LOCAL' ? (home || '외화') : dep.cur}${dep.note?' · '+dep.note:''}</div>
               </div>
-              <div class="exp-amt" style="color:#1D9E75">${fL(dep.amt||dep.krwEquiv, sym)}</div>
+              <div class="exp-amt" style="color:#1D9E75">${fL(dep.amt||dep.krwEquiv, symOf(dep.cur === 'LOCAL' ? undefined : dep.cur))}</div>
             </div>
           `).join('')}
           <div class="subtotal">
             <span class="subtotal-lbl">외화입금 소계</span>
             <div style="text-align:right">
-              <div class="subtotal-val">${fL(fxDepLocalTotal, sym)}</div>
-              ${avgRate>0?`<div class="subtotal-fx">원화환산 ≈ ${fK(fxDepKrwTotal)}</div>`:''}
+              <div class="subtotal-val">${multiCur ? fK(fxDepKrwTotal) : fL(fxDepLocalTotal, sym)}</div>
+              ${multiCur ? '<div class="subtotal-fx">원화환산</div>' : (avgRate>0?`<div class="subtotal-fx">원화환산 ≈ ${fK(fxDepKrwTotal)}</div>`:'')}
             </div>
           </div>
           <div class="section-divider"></div>
@@ -409,7 +438,7 @@ function render(d){
                     <div class="exp-name">${e.name}</div>
                     <div class="exp-sub">${e.pay}${e.note?' · '+e.note:''}</div>
                   </div>
-                  <div class="exp-amt">${sym}${Math.round(e.amt).toLocaleString('ko-KR')}</div>
+                  <div class="exp-amt">${symOf(e.cur)}${(e.amt||0).toLocaleString('ko-KR')}</div>
                 </div>
               `).join('')}
             `;
@@ -417,8 +446,8 @@ function render(d){
           <div class="subtotal">
             <span class="subtotal-lbl">외화지출 소계</span>
             <div style="text-align:right">
-              <div class="subtotal-val">${fL(fxExpLocalTotal, sym)}</div>
-              ${avgRate>0?`<div class="subtotal-fx">원화환산 ≈ ${fK(fxExpKrwTotal)}</div>`:''}
+              <div class="subtotal-val">${multiCur ? fK(fxExpKrwTotal) : fL(fxExpLocalTotal, sym)}</div>
+              ${multiCur ? '<div class="subtotal-fx">원화환산</div>' : (avgRate>0?`<div class="subtotal-fx">원화환산 ≈ ${fK(fxExpKrwTotal)}</div>`:'')}
             </div>
           </div>
           <div class="section-divider"></div>
@@ -459,7 +488,7 @@ function render(d){
     <!-- 🏦 잔액 내역 -->
     <div class="card">
       <div class="card-ttl">🏦 잔액 내역</div>
-      ${acctBal===0 && cardBalAmt===0 && cashBalAmt===0
+      ${acctBal===0 && byCur.every(c => !(c.cardBal||0) && !(c.cashBal||0))
         ? '<div style="color:var(--tx3);font-size:13px">잔액 없음</div>'
         : `
           ${acctBal !== 0 ? `
@@ -468,24 +497,19 @@ function render(d){
               <div class="exp-amt"${acctBal<0?' style="color:#E24B4A"':''}>${fK(acctBal)}</div>
             </div>
           ` : ''}
-          ${cardBalAmt !== 0 ? `
-            <div class="exp-row">
-              <div class="exp-info">
-                <div class="exp-name">카드 잔액</div>
-                ${avgRate>0?`<div class="exp-sub">≈ ${fK(cardBalKrw)}</div>`:''}
-              </div>
-              <div class="exp-amt"${cardBalAmt<0?' style="color:#E24B4A"':''}>${sym}${cardBalAmt.toLocaleString('ko-KR')}</div>
-            </div>
-          ` : ''}
-          ${cashBalAmt !== 0 ? `
-            <div class="exp-row">
-              <div class="exp-info">
-                <div class="exp-name">현금 잔액</div>
-                ${avgRate>0?`<div class="exp-sub">≈ ${fK(cashBalKrw)}</div>`:''}
-              </div>
-              <div class="exp-amt"${cashBalAmt<0?' style="color:#E24B4A"':''}>${sym}${cashBalAmt.toLocaleString('ko-KR')}</div>
-            </div>
-          ` : ''}
+          ${byCur.map(c => {
+            const cs = c.sym || symOf(c.code);
+            const label = (kind) => multiCur ? `${kind} (${c.code})` : kind;
+            const line = (kind, amt) => amt === 0 ? '' : `
+              <div class="exp-row">
+                <div class="exp-info">
+                  <div class="exp-name">${label(kind)}</div>
+                  ${(rates[c.code]||0)>0?`<div class="exp-sub">≈ ${fK(toKrw(amt, c.code))}</div>`:''}
+                </div>
+                <div class="exp-amt"${amt<0?' style="color:#E24B4A"':''}>${cs}${amt.toLocaleString('ko-KR')}</div>
+              </div>`;
+            return line('트래블카드 잔액', c.cardBal||0) + line('현금 잔액', c.cashBal||0);
+          }).join('')}
           <div class="section-divider"></div>
           <div class="total-row">
             <span class="total-lbl">원화환산 합계</span>
