@@ -497,19 +497,20 @@ function render(d){
               <div class="exp-amt"${acctBal<0?' style="color:#E24B4A"':''}>${fK(acctBal)}</div>
             </div>
           ` : ''}
-          ${byCur.map(c => {
-            const cs = c.sym || symOf(c.code);
-            const label = (kind) => multiCur ? `${kind} (${c.code})` : kind;
-            const line = (kind, amt) => amt === 0 ? '' : `
+          ${(() => {
+            // 잔액 종류로 먼저 묶고, 그 안에서 통화별로 나열한다 (앱의 잔액 카드와 같은 순서).
+            const line = (kind, c, amt) => amt === 0 ? '' : `
               <div class="exp-row">
                 <div class="exp-info">
-                  <div class="exp-name">${label(kind)}</div>
+                  <div class="exp-name">${multiCur ? `${kind} (${c.code})` : kind}</div>
                   ${(rates[c.code]||0)>0?`<div class="exp-sub">≈ ${fK(toKrw(amt, c.code))}</div>`:''}
                 </div>
-                <div class="exp-amt"${amt<0?' style="color:#E24B4A"':''}>${cs}${amt.toLocaleString('ko-KR')}</div>
+                <div class="exp-amt"${amt<0?' style="color:#E24B4A"':''}>${c.sym || symOf(c.code)}${amt.toLocaleString('ko-KR')}</div>
               </div>`;
-            return line('트래블카드 잔액', c.cardBal||0) + line('현금 잔액', c.cashBal||0);
-          }).join('')}
+            const cards = byCur.map(c => line('트래블카드 잔액', c, c.cardBal||0)).join('');
+            const cashes = byCur.map(c => line('현금 잔액', c, c.cashBal||0)).join('');
+            return cards + cashes;
+          })()}
           <div class="section-divider"></div>
           <div class="total-row">
             <span class="total-lbl">원화환산 합계</span>
