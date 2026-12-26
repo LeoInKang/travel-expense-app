@@ -56,8 +56,8 @@
 ## 3. 인증정보 (JSONBin) — ⚠️ 보안 이슈 진행 중
 
 ```
-JBIN_MASTER = '$2a$10$M84LQ060lhSB33BwfG4On.rUU7tOFYSfy48QTeBp4hMfwDv/3yaIi'
-JBIN_ACCESS = '$2a$10$3QGgPhLbKA0q/q.ZCZomLea1A1SrpThjPf2MJztF4GsnG.h4NaC6m'
+JBIN_MASTER = '<폐기된 키 — 2026-12-27 가림>'
+JBIN_ACCESS = '<폐기된 키 — 2026-12-27 가림>'
 ```
 
 **⚠️ 미해결 보안 문제 (다음 작업 후보 1순위):**
