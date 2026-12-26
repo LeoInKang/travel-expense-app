@@ -1,11 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ko">
   <head>
     <meta charset="utf-8" />
-    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
     <title>TripPay</title>
-    <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
+
+    <!--
+      아이폰 「홈 화면에 추가」용. 이게 없으면 아이콘 자리에 주소 첫 글자(L)가 들어간다.
+      경로는 app.json 의 experiments.baseUrl 과 같아야 한다.
+      Expo 가 favicon 과 번들 script 는 알아서 넣으므로 여기에 적지 말 것 — 적으면 두 번 들어간다.
+    -->
+    <link rel="apple-touch-icon" href="/travel-expense-app/app/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="TripPay" />
+    <meta name="application-name" content="TripPay" />
+    <meta name="theme-color" content="#1a3a5c" />
+
+    <!-- react-native-web 권장 리셋: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
     <style id="expo-reset">
       /* These styles make the body full-height */
       html,
@@ -26,11 +37,9 @@
   <link rel="icon" href="/travel-expense-app/app/favicon.ico" /></head>
 
   <body>
-    <!-- Use static rendering with Expo Router to support running without JavaScript. -->
     <noscript>
-      You need to enable JavaScript to run this app.
+      이 앱을 쓰려면 자바스크립트를 켜 주세요.
     </noscript>
-    <!-- The root element for your Expo app. -->
     <div id="root"></div>
   <script src="/travel-expense-app/app/_expo/static/js/web/index-1d42872f7ebf85a326c507bbacff2668.js" defer></script>
 </body>
